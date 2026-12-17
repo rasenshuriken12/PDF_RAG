@@ -1,0 +1,70 @@
+# Full local stack: vector DB, backend + Inngest worker, Inngest dev server, UI.
+#
+#   cp .env.example .env      # then add GEMINI_API_KEY and DEEPSEEK_API_KEY
+#   docker compose up --build
+#
+#   UI         http://localhost:8501
+#   API docs   http://localhost:8000/docs
+#   Inngest    http://localhost:8288
+services:
+  qdrant:
+    image: qdrant/qdrant:latest
+    container_name: rag-qdrant
+    ports:
+      - "6333:6333"
+      - "6334:6334"
+    volumes:
+      - qdrant_storage:/qdrant/storage
+    restart: unless-stopped
+
+  backend:
+    build:
+      context: .
+      dockerfile: Dockerfile.backend
+    container_name: rag-backend
+    env_file: .env
+    environment:
+      QDRANT_URL: http://qdrant:6333
+      # The SDK reads these two to talk to the dev server inside the network.
+      INNGEST_BASE_URL: http://inngest:8288
+      INNGEST_DEV: "1"
+      INNGEST_API_BASE: http://inngest:8288/v1
+      UPLOAD_DIR: /app/uploads
+      DATA_DIR: /app/data
+    ports:
+      - "8000:8000"
+    volumes:
+      - rag_uploads:/app/uploads
+      - rag_data:/app/data
+    depends_on:
+      - qdrant
+    restart: unless-stopped
+
+  inngest:
+    image: inngest/inngest:latest
+    container_name: rag-inngest
+    command: ["inngest", "dev", "-u", "http://backend:8000/api/inngest", "--no-discovery"]
+    ports:
+      - "8288:8288"
+    depends_on:
+      - backend
+    restart: unless-stopped
+
+  ui:
+    build:
+      context: .
+      dockerfile: Dockerfile.ui
+    container_name: rag-ui
+    environment:
+      API_BASE_URL: http://backend:8000
+      UI_POLL_TIMEOUT_S: "240"
+    ports:
+      - "8501:8501"
+    depends_on:
+      - backend
+    restart: unless-stopped
+
+volumes:
+  qdrant_storage:
+  rag_uploads:
+  rag_data:
